@@ -1,6 +1,6 @@
 fastapi
 uvicorn
 openai
-fastapi-clerk-auth
 pydantic
 python-dotenv
+PyJWT[crypto]==2.13.0
