@@ -1,13 +1,28 @@
 "use client"
 
+import { useEffect } from 'react';
 import Link from 'next/link';
-import { SignInButton, SignedIn, SignedOut, UserButton } from '@clerk/nextjs';
-import { useClerk } from "@clerk/nextjs"; 
-import { useRouter } from "next/router";
+import { useRouter } from 'next/router';
+import { useSupabaseSession } from '../lib/useSupabaseSession';
 
 export default function Home() {
   const router = useRouter();
-  const { openSignIn } = useClerk();
+  const { session, loading, supabase } = useSupabaseSession();
+
+  useEffect(() => {
+    if (!loading && session) {
+      router.replace('/product');
+    }
+  }, [loading, router, session]);
+
+  function handleSignOut() {
+    if (!supabase) {
+      router.push('/');
+      return;
+    }
+
+    supabase.auth.signOut().then(() => router.push('/'));
+  }
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
@@ -18,15 +33,15 @@ export default function Home() {
             MediNotes Pro
           </h1>
           <div>
-            <SignedOut>
+            {!session && !loading && (
               <button
                 onClick={() => router.push("/sign-in")}
                 className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg transition-colors"
               >
                 Sign In
               </button>
-            </SignedOut>
-            <SignedIn>
+            )}
+            {session && (
               <div className="flex items-center gap-4">
                 <Link 
                   href="/product" 
@@ -34,9 +49,14 @@ export default function Home() {
                 >
                   Go to App
                 </Link>
-                <UserButton showName={true} />
+                <button
+                  onClick={handleSignOut}
+                  className="bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-6 rounded-lg transition-colors"
+                >
+                  Sign Out
+                </button>
               </div>
-            </SignedIn>
+            )}
           </div>
         </nav>
 
@@ -85,21 +105,21 @@ export default function Home() {
             </div>
           </div>
           
-          <SignedOut>
+          {!session && !loading && (
             <button
               onClick={() => router.push("/sign-in")}
               className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 px-8 rounded-xl text-lg transition-all transform hover:scale-105"
             >
               Start Free Trial
             </button>
-          </SignedOut>
-          <SignedIn>
+          )}
+          {session && (
             <Link href="/product">
               <button className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 px-8 rounded-xl text-lg transition-all transform hover:scale-105">
                 Open Consultation Assistant
               </button>
             </Link>
-          </SignedIn>
+          )}
         </div>
 
         {/* Trust Indicators */}

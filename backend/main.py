@@ -5,6 +5,7 @@ import uuid
 import logging
 import contextvars
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
@@ -15,7 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field, field_validator
-from fastapi_clerk_auth import ClerkConfig, ClerkHTTPBearer, HTTPAuthorizationCredentials
+import jwt
+from jwt import InvalidTokenError
 from openai import OpenAI
 from dotenv import load_dotenv
 from pii_redaction import PIIRedactor, PLACEHOLDER_TOKEN
@@ -92,7 +94,7 @@ def validate_runtime_config() -> None:
         return
 
     missing: list[str] = []
-    for key in ("CLERK_JWKS_URL", "CLERK_SECRET_KEY"):
+    for key in ("SUPABASE_JWT_SECRET",):
         if not os.getenv(key, "").strip():
             missing.append(key)
 
@@ -170,23 +172,117 @@ async def request_id_middleware(request: Request, call_next):
 
 validate_runtime_config()
 
-# Clerk authentication setup
-clerk_config = ClerkConfig(jwks_url=os.getenv("CLERK_JWKS_URL", ""))
-clerk_guard_impl = ClerkHTTPBearer(clerk_config, auto_error=False)
+@dataclass
+class AuthenticatedCredentials:
+    scheme: str
+    credentials: str
+    decoded: dict[str, object]
 
 
 @app.on_event("startup")
 async def startup_event() -> None:
     validate_runtime_config()
 
-async def clerk_guard(request: Request) -> HTTPAuthorizationCredentials | None:
+SUPABASE_JWT_AUDIENCE = "authenticated"
+JWKS_FETCH_TIMEOUT_SECONDS = 3
+
+
+def _build_jwks_client() -> jwt.PyJWKClient | None:
+    base_url = (
+        os.getenv("SUPABASE_URL", "").strip()
+        or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "").strip()
+    ).rstrip("/")
+    if not base_url:
+        return None
+    return jwt.PyJWKClient(
+        f"{base_url}/auth/v1/.well-known/jwks.json",
+        cache_keys=True,
+        lifespan=600,
+        timeout=JWKS_FETCH_TIMEOUT_SECONDS,
+    )
+
+
+# Created once at import (after load_dotenv); caches the JWKS + keys.
+_jwks_client = _build_jwks_client()
+
+
+def _log_jwt_failure(failure_class: str) -> None:
+    # Failure class only — never the token, header values or claims.
+    audit_logger.warning("jwt_verification_failed failure_class=%s", failure_class)
+
+
+def verify_supabase_jwt(token: str) -> AuthenticatedCredentials | None:
+    try:
+        alg = jwt.get_unverified_header(token).get("alg")
+    except InvalidTokenError:
+        _log_jwt_failure("malformed_token")
+        return None
+
+    try:
+        if alg == "ES256":
+            if _jwks_client is None:
+                _log_jwt_failure("jwks_not_configured")
+                return None
+            signing_key = _jwks_client.get_signing_key_from_jwt(token)
+            decoded = jwt.decode(
+                token, signing_key.key, algorithms=["ES256"], audience=SUPABASE_JWT_AUDIENCE
+            )
+        elif alg == "HS256":
+            secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+            if not secret:
+                _log_jwt_failure("hs256_secret_not_configured")
+                return None
+            decoded = jwt.decode(
+                token, secret, algorithms=["HS256"], audience=SUPABASE_JWT_AUDIENCE
+            )
+        else:  # includes "none" and anything unexpected
+            _log_jwt_failure("bad_algorithm")
+            return None
+    except jwt.PyJWKClientConnectionError:
+        _log_jwt_failure("jwks_fetch_error")
+        return None
+    except jwt.PyJWKClientError:
+        _log_jwt_failure("jwks_key_not_found")
+        return None
+    except jwt.ExpiredSignatureError:
+        _log_jwt_failure("expired")
+        return None
+    except jwt.InvalidSignatureError:
+        _log_jwt_failure("bad_signature")
+        return None
+    except jwt.InvalidAlgorithmError:
+        _log_jwt_failure("bad_algorithm")
+        return None
+    except jwt.InvalidAudienceError:
+        _log_jwt_failure("bad_audience")
+        return None
+    except InvalidTokenError:
+        _log_jwt_failure("invalid_token")
+        return None
+
+    if not isinstance(decoded, dict):
+        return None
+
+    return AuthenticatedCredentials(scheme="Bearer", credentials=token, decoded=decoded)
+
+
+async def supabase_guard(request: Request) -> AuthenticatedCredentials | None:
     if os.getenv("LOCAL_DEV_BYPASS_AUTH") == "1":
-        return HTTPAuthorizationCredentials(
+        return AuthenticatedCredentials(
             scheme="Bearer",
             credentials="local-dev",
             decoded={"sub": "local-dev-user"},
         )
-    return await clerk_guard_impl(request)
+
+    auth_header = request.headers.get("authorization", "").strip()
+    if not auth_header.lower().startswith("bearer "):
+        return None
+
+    token = auth_header.split(" ", 1)[1].strip()
+    if not token:
+        return None
+
+    return verify_supabase_jwt(token)
 
 class Visit(BaseModel):
     patient_name: str = ""
@@ -329,7 +425,7 @@ def contains_prompt_injection_signals(text: str) -> bool:
 def consultation_summary(
     request: Request,
     visit: Visit,
-    creds: HTTPAuthorizationCredentials | None = Depends(clerk_guard),
+    creds: AuthenticatedCredentials | None = Depends(supabase_guard),
 ):
     request_id = get_request_id_from_request(request)
     org_id: str | None = None
@@ -350,8 +446,7 @@ def consultation_summary(
                 content={"detail": "Forbidden"},
                 headers={REQUEST_ID_HEADER: request_id},
             )
-        user_id = creds.decoded["sub"]
-        org_id = creds.decoded.get("org_id") or creds.decoded.get("orgId")
+        user_id = str(creds.decoded.get("sub") or creds.decoded.get("user_id") or "anonymous")
 
     log_audit_event(
         action="consultation_request_received",
@@ -396,7 +491,7 @@ def consultation_summary(
             api_key=os.getenv("GROQ_API_KEY"),
             base_url="https://api.groq.com/openai/v1",
         )
-        model_name = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+        model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     else:
         client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
         model_name = "gpt-5-nano"
@@ -467,6 +562,17 @@ def consultation_summary(
 
             if not email_text or len(email_text.split()) < 4:
                 email_text = build_fallback_email_body()
+
+            # Doctor-only sections (Summary of visit, Next steps), name already restored.
+            doctor_match = heading_pattern.search(restored_response)
+            doctor_sections = restored_response[:doctor_match.start()].strip() if doctor_match else ""
+            for line in doctor_sections.splitlines():
+                yield f"data: {line}\n\n"
+                yield "data:  \n"
+
+            # Heading marker lets the frontend extract only the patient email for Send/Copy.
+            yield "data: ### Draft of email to patient\n\n"
+            yield "data:  \n"
 
             for emitted_line in emit_polished_email_block(email_text):
                 yield emitted_line

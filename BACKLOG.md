@@ -1,0 +1,60 @@
+# BACKLOG — Consultation_Notes_App
+ 
+_Last updated: 2026-12-06_
+ 
+Purpose: park anything found mid-work (feature, improvement, bug, tech debt) so the current step stays small.
+Rule: **nothing here is started until it is promoted into `ROADMAP.md`** or Deepak says so.
+ 
+Priority: P1 = do soon (risk/revenue) · P2 = useful · P3 = nice to have
+Type: BUG · IMPROVE · FEATURE · DEBT · SECURITY
+ 
+---
+ 
+## Open
+ 
+| ID | Pri | Type | Item | Why it matters | Notes / link |
+|----|-----|------|------|----------------|--------------|
+| B-001 | P3 | IMPROVE | Visit date in patient email shows raw ISO (`2026-07-17`) instead of `July 17, 2026` | Email looks mechanical to patients | Fix via one system-prompt line; bundle with next prompt pass (e.g. Phase 2.1) |
+| B-002 | P2 | DEBT | `next dev` fails: Next.js 16 + Clerk + `output: 'export'` ("Middleware cannot be used with output: export") | Slows local iteration (every check needs a Docker rebuild) | Production build is unaffected; investigate Clerk SDK behaviour |
+| B-003 | P2 | DEBT | Open PR #1 (`dev` → `main`) from earlier sessions — state unknown | Stale PR can cause confusing merges | Verify on GitHub before deciding |
+| B-004 | P1 | SECURITY | ReactMarkdown rendering AI output — confirm it sanitizes (XSS) | AI output is rendered as HTML in the doctor's browser | Check before launch |
+| B-005 | P1 | SECURITY | Recurring audit: no secret env var may get a `NEXT_PUBLIC_` prefix | Would leak keys into the public bundle | Re-check whenever env vars are added |
+| B-006 | P3 | DEBT | OBSOLETE after Supabase migration (was Clerk SignIn sub-routes). Re-check OAuth/magic-link redirect routes under static catch-all | May break social login | Close once confirmed |
+| B-007 | P3 | DEBT | Clean up stray exited Docker containers (`docker container prune`) | Clutter, port-7860 conflicts | Only when no test is running |
+| B-008 | P2 | IMPROVE | Confirm whether the Railway subscription needs cancelling (unused until Phase 5) | Avoid paying for nothing | Business check, not code |
+| B-009 | P2 | IMPROVE | Friendly error states in UI: slow response, API failure, rate-limit hit, expired login | Doctors get confused by silent failures | Pairs with Phase 2.2 / 2.3 |
+| B-010 | P2 | FEATURE | Save/edit template of patient email tone (formal / friendly / regional language) | Doctors differ in style; Hindi/regional patients | After Phase 3 templates |
+| B-011 | P3 | FEATURE | Export consultation summary as PDF | Doctors want records outside the app | After Phase 4 (needs stored history) |
+| B-012 | P2 | IMPROVE | Per-request LLM cost visibility (tokens in/out) | Avoid API cost spikes | Langfuse covers most of this |
+| B-013 | P1 | IMPROVE | Decide retention policy for any future stored consultations | DPDP purpose-limitation | Phase 4 prerequisite |
+| B-014 | P1 | SECURITY | `prepare_email_payload` rewrites medical wording ("in 5 days" -> "in a few days", fever phrases) | Can change clinical meaning in patient email | In ROADMAP 2.1; review/remove |
+| B-015 | P2 | IMPROVE | Hardcoded "Dr. Sharma Clinic" fallback sender (`main.py`, `pii_redaction.py`) | Wrong clinic name for other tenants | Phase 3 |
+| B-016 | P2 | SECURITY | Rate limiter gaps: HF proxy hides real IP (all users share 20/min), dicts unbounded (memory), shared "anonymous" bucket, daily counter counts rejected requests | Legit users blocked; memory growth | In ROADMAP 2.2 |
+| B-017 | P1 | SECURITY | Access log stores `client_ip` (`main.py`) | IP is personal data under DPDP; not in our metadata-only rule | Decide: hash or drop |
+| B-018 | P2 | SECURITY | `console.log("Auth token present")` in `product.tsx` | Auth-related logging in browser | Remove in Step 0 |
+| B-019 | P2 | DEBT | (in ROADMAP Step 0) Test discovery broken (no `backend/__init__.py`, `backend/tests/__init__.py`); 3 test files still reference Clerk | Tests can't run reliably | In ROADMAP Step 0 |
+| B-020 | P2 | SECURITY | Prompt-injection guard only logs, does not block | Injection attempts still reach the LLM | Decide policy |
+| B-021 | P2 | IMPROVE | `date_of_visit` is an unvalidated string | Bad dates reach the prompt | ROADMAP 2.3 |
+| B-022 | P2 | SECURITY | PyJWT unpinned; JWT verify uses `verify_aud: False` (HS256) | Weaker token validation | Pin version; set audience check |
+| B-023 | P3 | DEBT | (in ROADMAP Step 0) `proxy.ts` still middleware under static export; `@clerk/nextjs` still in `package.json` | Dead/conflicting code | Decide in Step 0 |
+| B-024 | P3 | DEBT | `pages/_app.tsx` was both staged and unstaged (MM) | Commit confusion | Check at commit time |
+| B-025 | P1 | IMPROVE | Frontend retries `/api/v1/consultation` about once per second on any 403/500 (fetch-event-source default) | Floods the backend, trips the rate limiter, doctor sees nothing useful | Stop retry on non-2xx; show one clear error |
+| B-026 | P1 | IMPROVE | Upstream LLM errors (401 bad key, 404 model retired) return a raw 500 | Doctor gets no helpful message | Map to a friendly error + log provider error class |
+| B-027 | P1 | SECURITY | If the LLM omits the "Draft of email to patient" heading, the whole text is treated as the email | Doctor summary could go into Send/Copy | Fail safe: send nothing and show a warning |
+| B-028 | P2 | IMPROVE | Long-draft warning (>1500 chars) now measures the whole output | Warns too often | Measure the email section only |
+| B-029 | P2 | IMPROVE | Email signature doubles ("Regards, Dr ..." + "Dr. Sharma Clinic"); LLM subject replaced by default; greeting normaliser runs on the whole text | Messy emails; may edit a summary line starting with "Hello/Dear" | Review `prepare_email_payload` / `personalize_signature` |
+| B-030 | P3 | IMPROVE | First bullet of the email glued to the paragraph ("suggestions: - **Take...") | Looks broken | Prompt/format fix |
+| B-031 | P3 | IMPROVE | Extra blank lines in Gmail/WhatsApp body; lowercase patient name stays lowercase | Cosmetic | Normalize whitespace; optional name capitalisation |
+| B-032 | P2 | DEBT | Auth failures return 403; should be 401 | Wrong HTTP semantics for clients | Change with the auth cleanup |
+| B-033 | P1 | IMPROVE | Supabase free project pauses after ~7 days idle (login failed with DNS NXDOMAIN) | Production outage if left on free tier | Paid plan or keep-alive before launch (Phase 5) |
+| B-034 | P2 | DEBT | `gpt-oss-120b` is a reasoning model: check latency and that output keeps the 3-section format | Slower or malformed dev output | Watch in dev; production stays on OpenAI |
+| B-035 | P3 | DEBT | `backend/.env` contains `NEXT_PUBLIC_*` vars the backend does not need | Clutter | Keep only what the backend reads |
+ 
+## Done / closed
+_(move items here with the date they were completed)_
+ 
+---
+ 
+## How to add an item
+One row, next free ID, a one-line "why it matters". Do not start work on it in the same step.
+ 

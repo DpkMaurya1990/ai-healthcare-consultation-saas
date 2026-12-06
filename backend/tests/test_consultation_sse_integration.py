@@ -18,14 +18,12 @@ class ConsultationSSEIntegrationTests(unittest.TestCase):
         consultation_main.app.dependency_overrides.clear()
 
     def test_consultation_endpoint_streams_personalized_email(self) -> None:
-        class DummyCreds:
-            def __init__(self) -> None:
-                self.decoded = {"sub": "test-user"}
+        def override_auth() -> consultation_main.AuthenticatedCredentials:
+            return consultation_main.AuthenticatedCredentials(
+                scheme="Bearer", credentials="test-token", decoded={"sub": "test-user"}
+            )
 
-        def override_clerk() -> DummyCreds:
-            return DummyCreds()
-
-        consultation_main.app.dependency_overrides[consultation_main.clerk_guard] = override_clerk
+        consultation_main.app.dependency_overrides[consultation_main.supabase_guard] = override_auth
 
         class FakeChunk:
             def __init__(self, content: str) -> None:
