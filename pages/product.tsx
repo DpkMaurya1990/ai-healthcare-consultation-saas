@@ -139,7 +139,6 @@ function ConsultationForm({ accessToken }: { accessToken: string }) {
         setLoading(true);
 
         const jwt = accessToken;
-        console.log("Auth token present:", Boolean(jwt));
 
         const controller = new AbortController();
         const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
@@ -190,7 +189,6 @@ function ConsultationForm({ accessToken }: { accessToken: string }) {
                 }
             },
             onmessage(ev) {
-                console.log("DATA:", ev.data);
                 setOutput(prev => `${prev}${ev.data}\n`);
             },
             onclose() {
