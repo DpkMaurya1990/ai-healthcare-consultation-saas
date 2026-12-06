@@ -1,6 +1,6 @@
 # BACKLOG — Consultation_Notes_App
  
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-06 (Step 22 findings)_
  
 Purpose: park anything found mid-work (feature, improvement, bug, tech debt) so the current step stays small.
 Rule: **nothing here is started until it is promoted into `ROADMAP.md`** or Deepak says so.
@@ -49,6 +49,19 @@ Type: BUG · IMPROVE · FEATURE · DEBT · SECURITY
 | B-033 | P1 | IMPROVE | Supabase free project pauses after ~7 days idle (login failed with DNS NXDOMAIN) | Production outage if left on free tier | Paid plan or keep-alive before launch (Phase 5) |
 | B-034 | P2 | DEBT | `gpt-oss-120b` is a reasoning model: check latency and that output keeps the 3-section format | Slower or malformed dev output | Watch in dev; production stays on OpenAI |
 | B-035 | P3 | DEBT | `backend/.env` contains `NEXT_PUBLIC_*` vars the backend does not need | Clutter | Keep only what the backend reads |
+| B-036 | P1 | SECURITY | No test for the 3-section output, and none proves Send/Copy gets only the email part | The "doctor summary never reaches the patient" rule has no guard | Add tests next to the SSE tests |
+| B-037 | P1 | SECURITY | No unit test for `verify_supabase_jwt` (valid ES256, expired, wrong aud, `alg: none`, JWKS down) | Auth is the front door | Reuse the offline scratch cases |
+| B-038 | P1 | DEBT | `org_id` is always `None` after the Supabase migration (a test sends `org_123` but nothing asserts it) | Needed for tenant isolation | Decide `org_id` source before Phase 3 |
+| B-039 | P3 | DEBT | Test name `..._without_clerk_token` and unused `import os` in `test_visit_validation.py` | Cosmetic | Rename in a cleanup pass |
+| B-040 | P1 | SECURITY | Deploy workflow rsyncs the whole repo into the HF Space (incl. internal docs, tests, `.github/`) | Internal docs become public if the Space is public | Check Space visibility; exclude docs/tests from rsync |
+| B-041 | P2 | DEBT | Dockerfile uses python:3.11 and node:20; local is Python 3.12.3 and Node 24 | Prod and local differ | Align versions |
+| B-042 | P2 | DEBT | Dockerfile uses `npm install`, not `npm ci` | Builds can pick different versions than the lockfile | Switch to `npm ci` |
+| B-043 | P2 | SECURITY | Workflow hardcodes a personal email for the Space commit; each deploy `--force` pushes and overwrites Space history | Email exposed in commit history; manual Space edits are lost | Use a noreply address |
+| B-044 | P2 | IMPROVE | Missing Space Variables build a frontend with broken login silently (no build failure) | Silent outage after deploy | Fail the build or show a clear message when Supabase vars are empty |
+| B-045 | P3 | IMPROVE | Deploy workflow has no manual trigger (`workflow_dispatch`); `dev` deploys on every push without approval | Cannot redeploy without a push | Add after the above |
+| B-046 | P1 | SECURITY | `validate_runtime_config` does not block `LOCAL_DEV_BYPASS_AUTH` (or check `ALLOWED_ORIGINS`) in production | One wrong Space Variable turns off auth for everyone; startup does not stop it | Fail startup if bypass is set with `APP_ENV=production` |
+| B-047 | P3 | DEBT | `validate_runtime_config()` runs twice (module load ~line 183 + `startup_event`), so the HS256 warning logs twice | Noisy logs | Call once |
+| B-048 | P3 | DEBT | `@app.on_event("startup")` is deprecated in FastAPI | Will break on a future FastAPI upgrade | Move to a lifespan handler |
  
 ## Done / closed
 _(move items here with the date they were completed)_

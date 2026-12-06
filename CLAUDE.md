@@ -18,21 +18,21 @@ Related docs in the repo root: `ROADMAP.md` (locked phase order), `BACKLOG.md` (
 - Backend: FastAPI, `PyJWT[crypto]` (Supabase ES256 tokens verified via JWKS at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`; HS256 only as fallback), SSE streaming
 - AI: OpenAI `gpt-5-nano` in production; Groq (`openai/gpt-oss-120b`, override with `GROQ_MODEL`; Groq retired `llama-3.3-70b-versatile` in Aug 2026) for dev/testing via the OpenAI-compatible endpoint. Selected by `AI_PROVIDER`. Groq output quality is NOT proof for prompt changes — validate against OpenAI before shipping.
 - Deploy: one combined Docker container (FastAPI serves API + static frontend), `EXPOSE 7860`
-- Live auto-deploy: Hugging Face Spaces via `.github/workflows/deploy-hf.yml`, triggered on push to `main`/`dev`
+- Live auto-deploy: Hugging Face Spaces via `.github/workflows/deploy-hf.yml`, triggered on push only: `dev` deploys the dev Space immediately (no approval), `main` deploys the prod Space (GitHub environment `prod` approval). Space Variables reach the Docker build as build-args; Space Secrets do not
 - Planned: Supabase Postgres (Phase 4), Railway (Phase 5), AWS App Runner later
  
 **Locked architecture:** single-container FastAPI + static Next.js export is permanent. Do not propose Vercel/Render split or server-side Next.js features (middleware, API routes, SSR).
  
 ## 3. Repo layout
 ```
-Dockerfile                 combined build; ARG/ENV for NEXT_PUBLIC_API_URL and auth keys (Supabase build-args still to be added)
+Dockerfile                 combined build; ARG/ENV for NEXT_PUBLIC_API_URL and NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY (Clerk ARG/ENV still to be removed)
 backend/
-  main.py                  FastAPI app, /api/v1 routes, Supabase JWT auth, OpenAI/Groq streaming, catch-all static route, system prompt
+  main.py                  FastAPI app, /api/v1 routes, Supabase JWT auth, resolve_supabase_url(), validate_runtime_config(), OpenAI/Groq streaming, catch-all static route, system prompt
   pii_redaction.py         PIIRedactor class: mask_patient_name, restore_patient_name, prepare_for_llm, restore_in_chunks (Phase 2.1)
   rate_limiter.py          in-memory per-user / per-IP / daily limits
-  tests/                   unit/integration tests (run with unittest)
+  tests/                   unit/integration tests (run with unittest), incl. test_runtime_config.py
   requirements.txt
-  .env                     gitignored — SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL), SUPABASE_JWT_SECRET (HS256 fallback only), OPENAI_API_KEY, AI_PROVIDER, GROQ_API_KEY
+  .env                     gitignored — SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL), SUPABASE_JWT_SECRET (optional, HS256 fallback only), OPENAI_API_KEY, AI_PROVIDER, GROQ_API_KEY
   cons_app_venv/           gitignored — Python 3.12.3 venv
 pages/
   index.tsx                landing
@@ -47,7 +47,7 @@ Verify against the actual tree before relying on this; the layout can drift.
 - WSL Ubuntu only. Node via `nvm` (v24.x), Python 3.12.3 in `backend/cons_app_venv`. VS Code via WSL extension.
 - Never use Windows-native commands or the Windows-side npm (`/mnt/c/...`). `which npm` must resolve under `~/.nvm`.
 - **`npm run dev` is broken** (Next 16 + static export + middleware; was blamed on Clerk, re-check after migration). Do not suggest it.
-- **Local verification = full Docker build + run** (matches production):
+- **Local verification = full Docker build + run** (matches production). Rebuild the image after every backend change, or the old code runs:
 ```bash
 docker build -t consultation-app-test:latest \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=$(grep NEXT_PUBLIC_SUPABASE_URL .env.local | cut -d '=' -f2) \
@@ -56,13 +56,14 @@ docker build -t consultation-app-test:latest \
   .
 docker run -p 7860:7860 --env-file backend/.env -e ALLOWED_ORIGINS=http://localhost:7860 consultation-app-test
 ```
+- Production startup check: with `APP_ENV=production`, the app refuses to start without `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) and the AI provider key. `SUPABASE_JWT_SECRET` is optional.
 - A free Supabase project pauses after ~7 days idle; login then fails with DNS NXDOMAIN on `<ref>.supabase.co`. Restore it in the dashboard (check every account/org).
 - Old containers survive restarts and hold port 7860: run `docker ps` and `docker stop <name>` before every `docker run`.
 - Backend unit tests: `backend/cons_app_venv/bin/python -m unittest backend.tests.<module>` from the repo root.
  
 ## 5. Hard rules (never break)
 **Git / deploy**
-- Pushing to `main` triggers a live deploy to Hugging Face Spaces. Never push or open PRs directly to `main`.
+- Pushing to `main` triggers a live deploy to the prod Hugging Face Space; pushing to `dev` deploys the dev Space immediately. Pull requests do not deploy. Never push or open PRs directly to `main`.
 - Branches: `main` and `dev` only on remote. One feature branch per task, created off `dev`, deleted after merge. PRs go to `dev` first.
 - **Claude Code does not run `git add`, `git commit`, `git push`, `git merge`, or any branch-changing command.** It may run read-only git (`status`, `diff`, `log`, `branch`). Deepak runs write commands himself after Claude Chat tells him the exact branch and command.
 - Before any commit, `git status` must show the correct feature branch (changes have landed on `dev` by accident before).
@@ -100,7 +101,7 @@ Deepak works **one small step at a time** and wants to understand each step.
 - **Deepak** runs git write commands, Docker runs, and decides Keep/Undo.
  
 ## 8. Current focus
-See `ROADMAP.md`. Right now: **Step 0 — finish the Clerk → Supabase auth migration** on `feature/supabase-auth-migration`. Login (ES256), Dockerfile args and the 3-section output are verified; open: fix SSE tests (`clerk_guard`), `validate_runtime_config`, Clerk leftovers, then commit. Then Phase 2.1 fixes: partial-name matching and real streaming. PII, rate limiting and validation v1 already exist on `dev` (commit `43c2863`).
+See `ROADMAP.md`. Right now: **Step 0 — finish the Clerk → Supabase auth migration** on `feature/supabase-auth-migration`. Local commits `9b4dd56` (migration) and `c33bb75` (Step 22: `validate_runtime_config` requires Supabase URL, JWT secret optional), not pushed. Next: docs commit, Clerk leftovers + `console.log` cleanup, dev Space Variables, then PR to `dev`. Then Phase 2.1 fixes: partial-name matching and real streaming. PII, rate limiting and validation v1 already exist on `dev` (commit `43c2863`).
  
 ## 9. Keeping this file accurate
 Update this file when architecture, rules, env, or commands change. If a rule here conflicts with an instruction in the session, ask Deepak which one wins.
