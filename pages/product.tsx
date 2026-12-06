@@ -1,13 +1,14 @@
 "use client"
 
-import { useState, FormEvent } from 'react';
-import { useAuth } from '@clerk/nextjs';
+import { useEffect, useState, FormEvent } from 'react';
+import { useRouter } from 'next/router';
 import DatePicker from 'react-datepicker';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
-import { UserButton } from '@clerk/nextjs';
+import { useSupabaseSession } from '../lib/useSupabaseSession';
+import { getSupabaseClient } from '../lib/supabaseClient';
 
 type ConsultationStreamError = Error & {
     status?: number;
@@ -25,8 +26,7 @@ function buildConsultationError(message: string, status?: number, requestId?: st
     return error;
 }
 
-function ConsultationForm() {
-    const { getToken } = useAuth();
+function ConsultationForm({ accessToken }: { accessToken: string }) {
 
     // Form state
     const [patientName, setPatientName] = useState('');
@@ -89,6 +89,19 @@ function ConsultationForm() {
         return `Subject: ${subject}\n\n${body}`;
     }
 
+    // Display only: doctor sections + patient email. Send/Copy still use extractPatientEmail.
+    function buildFullPreviewMarkdown() {
+        const marker = /###\s*Draft of email to patient[^\n]*\n/i;
+        const match = output.match(marker);
+        const doctorSections = match && match.index !== undefined ? output.slice(0, match.index).trim() : '';
+        const emailPreview = buildEmailPreviewMarkdown();
+        if (!doctorSections) {
+            return emailPreview;
+        }
+
+        return `${doctorSections}\n\n### Draft of email to patient\n\n${emailPreview}`;
+    }
+
     function buildGmailUrl() {
         const { subject, body } = extractPatientEmail(output);
         const params = new URLSearchParams();
@@ -125,8 +138,7 @@ function ConsultationForm() {
         setOutput('');
         setLoading(true);
 
-        const jwt = await getToken();
-        console.log("JWT:", jwt);
+        const jwt = accessToken;
 
         const controller = new AbortController();
         const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
@@ -177,7 +189,6 @@ function ConsultationForm() {
                 }
             },
             onmessage(ev) {
-                console.log("DATA:", ev.data);
                 setOutput(prev => `${prev}${ev.data}\n`);
             },
             onclose() {
@@ -321,7 +332,7 @@ function ConsultationForm() {
                 <section className="mt-8 bg-gray-50 dark:bg-gray-800 rounded-xl shadow-lg p-8">
                     <div className="markdown-content prose prose-blue dark:prose-invert max-w-none">
                         <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>
-                            {buildEmailPreviewMarkdown()}
+                            {buildFullPreviewMarkdown()}
                         </ReactMarkdown>
                     </div>
 
@@ -367,14 +378,43 @@ function ConsultationForm() {
 }
 
 export default function Product() {
+    const router = useRouter();
+    const { session, loading } = useSupabaseSession();
+
+    useEffect(() => {
+        if (!loading && !session) {
+            router.replace('/sign-in');
+        }
+    }, [loading, router, session]);
+
+    if (loading) {
+        return <div className="min-h-screen flex items-center justify-center">Loading app...</div>;
+    }
+
+    if (!session) {
+        return null;
+    }
+
     return (
         <main className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
-            {/* User Menu in Top Right */}
             <div className="absolute top-4 right-4">
-                <UserButton showName={true} />
+                <button
+                    onClick={() => {
+                        const supabase = getSupabaseClient();
+                        if (!supabase) {
+                            router.push('/');
+                            return;
+                        }
+
+                        supabase.auth.signOut().then(() => router.push('/'));
+                    }}
+                    className="rounded-lg bg-gray-200 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-300"
+                >
+                    Sign out
+                </button>
             </div>
 
-            <ConsultationForm />
+            <ConsultationForm accessToken={session.access_token} />
         </main>
     );
 }

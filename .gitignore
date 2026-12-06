@@ -51,3 +51,4 @@ Consultation_Notes_App.md
 cons_app_venv/
 
 __pycache__/
+backend/static/

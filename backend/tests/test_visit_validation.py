@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-os.environ.setdefault("CLERK_JWKS_URL", "https://example.com/.well-known/jwks.json")
 
 from pydantic import ValidationError
 
