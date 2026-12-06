@@ -15,7 +15,7 @@ pinned: false
 ---
 
 ## ⚡ Key Features
-* 🔐 Secure authentication using Clerk (JWT-based)
+* 🔐 Secure authentication using Supabase Auth (Google login, JWT-based)
 * 🧠 AI-powered consultation summary generation (OpenAI in production, Groq for dev/testing)
 * ⚡ Real-time streaming responses (SSE)
 * 📄 Structured output:
@@ -27,7 +27,7 @@ pinned: false
 
 ## 🧠 How It Works
 ```text
-User → Login (Clerk)
+User → Login (Supabase Auth, Google)
      → Enter Notes (Next.js frontend)
      → API Call (FastAPI backend, same container)
      → OpenAI / Groq Streaming Response
@@ -40,13 +40,13 @@ User → Login (Clerk)
 ### Frontend
 * Next.js (static export)
 * ReactMarkdown (render AI output)
-* Clerk (authentication)
+* Supabase Auth (`@supabase/supabase-js`)
 * fetch-event-source (SSE streaming)
 
 ### Backend
 * FastAPI
 * OpenAI API / Groq API (streaming, switchable via `AI_PROVIDER`)
-* Clerk JWT verification
+* Supabase JWT verification (ES256 via JWKS at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`; HS256 only as an optional fallback)
 * Uvicorn (ASGI server)
 
 ### Deployment
@@ -61,7 +61,7 @@ User → Login (Clerk)
 .
 ├── Dockerfile              # combined build: Next.js static export + FastAPI
 ├── backend/
-│   ├── main.py              # FastAPI app, /api/v1 routes, Clerk auth, OpenAI/Groq streaming
+│   ├── main.py              # FastAPI app, /api/v1 routes, Supabase JWT auth, OpenAI/Groq streaming
 │   └── requirements.txt
 ├── pages/
 │   ├── index.tsx
@@ -88,8 +88,9 @@ cp -a out/. backend/static/
 📍 Run from project root
 ```bash
 docker build -t consultation-app-test:latest \
-  --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=<your_key> \
-  --build-arg NEXT_PUBLIC_API_URL= \
+  --build-arg NEXT_PUBLIC_SUPABASE_URL=$(grep NEXT_PUBLIC_SUPABASE_URL .env.local | cut -d '=' -f2) \
+  --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=$(grep NEXT_PUBLIC_SUPABASE_ANON_KEY .env.local | cut -d '=' -f2) \
+  --build-arg NEXT_PUBLIC_API_URL=$(grep NEXT_PUBLIC_API_URL .env.local | cut -d '=' -f2) \
   .
 
 docker run -p 7860:7860 --env-file backend/.env -e ALLOWED_ORIGINS=http://localhost:7860 consultation-app-test
@@ -141,18 +142,21 @@ Expected:
 
 ### Frontend (root `.env.local`)
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 NEXT_PUBLIC_API_URL=
 ```
 > Leave `NEXT_PUBLIC_API_URL` empty for same-origin relative API calls (works for both local Docker and production, since frontend and backend are served from the same container/domain).
 
 ### Backend (`backend/.env`)
 ```env
-CLERK_SECRET_KEY=your_clerk_secret_key
-CLERK_JWKS_URL=your_clerk_jwks_url
-OPENAI_API_KEY=your_openai_key
+SUPABASE_URL=https://<your-project>.supabase.co   # or set NEXT_PUBLIC_SUPABASE_URL instead
+SUPABASE_JWT_SECRET=your_supabase_jwt_secret      # optional, HS256 fallback only
 AI_PROVIDER=openai   # or 'groq' for dev/testing
+OPENAI_API_KEY=your_openai_key
 GROQ_API_KEY=your_groq_key
+ALLOWED_ORIGINS=http://localhost:7860
+APP_ENV=development   # 'production' enables startup config checks
 ```
 
 ---
@@ -166,7 +170,7 @@ GROQ_API_KEY=your_groq_key
 ## 🚀 Roadmap
 1. **Phase 1 — Stabilize deployment** ✅
 2. **Phase 2 — Security & compliance** (PII redaction, rate limiting, input validation, audit logging)
-3. **Phase 3 — Multi-tenant redesign** (business-type templates, Clerk Organizations)
+3. **Phase 3 — Multi-tenant redesign** (business-type templates, organization-based tenancy)
 4. **Phase 4 — Data & billing** (Supabase Postgres, plan gating, RLS)
 5. **Phase 5 — Hosting & launch** (Railway → AWS App Runner, custom domain)
 
