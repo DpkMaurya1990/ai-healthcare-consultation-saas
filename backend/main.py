@@ -88,15 +88,25 @@ audit_logger.setLevel(logging.INFO)
 access_logger.setLevel(logging.INFO)
 
 
+def resolve_supabase_url() -> str:
+    """Supabase base URL: SUPABASE_URL, else NEXT_PUBLIC_SUPABASE_URL; "" if neither is set."""
+    return (
+        os.getenv("SUPABASE_URL", "").strip()
+        or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "").strip()
+    ).rstrip("/")
+
+
 def validate_runtime_config() -> None:
     """Fail fast when production settings are missing required credentials."""
     if os.getenv("APP_ENV", "development").strip().lower() != "production":
         return
 
     missing: list[str] = []
-    for key in ("SUPABASE_JWT_SECRET",):
-        if not os.getenv(key, "").strip():
-            missing.append(key)
+    if not resolve_supabase_url():
+        missing.append("SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL)")
+
+    if not os.getenv("SUPABASE_JWT_SECRET", "").strip():
+        audit_logger.warning("SUPABASE_JWT_SECRET not set: HS256 fallback is disabled (ES256 via JWKS only)")
 
     provider = os.getenv("AI_PROVIDER", "openai").strip().lower()
     if provider == "groq":
@@ -188,10 +198,7 @@ JWKS_FETCH_TIMEOUT_SECONDS = 3
 
 
 def _build_jwks_client() -> jwt.PyJWKClient | None:
-    base_url = (
-        os.getenv("SUPABASE_URL", "").strip()
-        or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "").strip()
-    ).rstrip("/")
+    base_url = resolve_supabase_url()
     if not base_url:
         return None
     return jwt.PyJWKClient(
