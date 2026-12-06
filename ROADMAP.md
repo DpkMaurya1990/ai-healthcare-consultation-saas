@@ -1,6 +1,6 @@
 # ROADMAP — Consultation_Notes_App (DeepAKAI)
  
-_Last updated: 2026-12-06 (Step 22 committed as c33bb75)_
+_Last updated: 2026-12-06 (dev Space ready; no Clerk vars on Space)_
 _Legend: ✅ done · 🔄 in progress · ⏳ next · ❓ verify · 🔒 locked order_
  
 Phase order is **locked**. New ideas go to `BACKLOG.md`.
@@ -8,7 +8,7 @@ Phase order is **locked**. New ideas go to `BACKLOG.md`.
 ---
  
 ## NOW — Step 0: finish Clerk → Supabase auth migration 🔄
-Deepak's decision. Branch: `feature/supabase-auth-migration` (off `dev`). Local commits `9b4dd56`, `c33bb75` (NOT pushed yet).
+Deepak's decision. Branch: `feature/supabase-auth-migration` (off `dev`). Local commits `9b4dd56`, `c33bb75`, `2f58b87`, `5a21b82`, `f9d0b2e`, `73ba804`, `5362111`, `0bdc465` (NOT pushed yet).
 Done and verified in Docker (2026-12-06):
 - [x] Dockerfile: `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` build-args
 - [x] Google login works end to end (Supabase project must be Active; free projects pause after ~7 days idle)
@@ -18,14 +18,20 @@ Done and verified in Docker (2026-12-06):
 - [x] Tests moved from `clerk_guard` to `supabase_guard`; all 5 modules pass. Test discovery by `discover` still not set up (run by module name)
 - [x] Committed locally as `9b4dd56`
 - [x] **Step 22:** `validate_runtime_config` now requires `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) in production; `SUPABASE_JWT_SECRET` optional (warning: HS256 fallback disabled). Shared helper `resolve_supabase_url()` also used by `_build_jwks_client`. New `backend/tests/test_runtime_config.py` (6 tests; 53 total pass). Docker verified: production without secret starts + login + consultation OK; without URL stops with a clear error. Commit `c33bb75`
+- [x] Docs commit `2f58b87`: repo `ROADMAP.md` / `BACKLOG.md` / `CLAUDE.md` refreshed from the Project copies; `Consultation_Notes_App_progress.md` deleted (intentional)
+- [x] Removed `console.log("Auth token present")` and `console.log("DATA:", ev.data)` (printed patient data per SSE chunk) from `product.tsx`. Docker verified: 3 sections shown, no auth/patient data in browser console. Commit `5a21b82`
+- [x] Removed Clerk ARG/ENV from Dockerfile and the no-op `proxy.ts` middleware (never ran under static export). Docker verified: login + 3 sections. Commit `f9d0b2e`
+- [x] `npm uninstall @clerk/nextjs` (5 Clerk + 10 Clerk-only transitive packages gone; no other version changed). Docker verified: login + 3 sections. Commit `73ba804`
+- [x] Old Clerk-era build `backend/static/` (44 files) untracked; `backend/static/` added to `.gitignore` and `.dockerignore`, so the image now has only the fresh `out/` build. `main.py` guards with `static_path.exists()` (no crash if missing; UI 404, API still works). Docker verified: login + 3 sections. Commit `5362111`
+- [x] `README.md` updated from Clerk to Supabase (no Clerk left; placeholders only). Commit `0bdc465`
+- [x] Space visibility checked: both Spaces were public; dev Space had `Consultation_Notes_App_progress.md`, `.github/`, `scripts/` exposed. **Dev Space `dpkmaurya2025/ai-healthcare-consultation-saas-dev` set to Private** (verified). Prod Space `...-prod` still public (see B-040 before any `main` deploy)
+- [x] Dev Space Variables set (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `APP_ENV=production`, `AI_PROVIDER=groq`, `ALLOWED_ORIGINS=https://dpkmaurya2025-ai-healthcare-consultation-saas-dev.hf.space`) + Secret `GROQ_API_KEY`; `NEXT_PUBLIC_API_URL` left unset (empty); no `LOCAL_DEV_BYPASS_AUTH`; no old Clerk Variables/Secrets present
+- [x] Dev Space URL already in Supabase Auth Redirect URLs
 Still open:
-- [ ] Remove Clerk ARG/ENV from Dockerfile (lines 4, 9), `@clerk/nextjs`, and `proxy.ts` middleware (decide)
-- [ ] Remove `console.log("Auth token present")` in `product.tsx`
-- [ ] Commit docs: refreshed repo `ROADMAP.md` / `BACKLOG.md` / `CLAUDE.md` from the Project copies + deleted `Consultation_Notes_App_progress.md` (intentional) as a separate docs commit
-- [ ] Before the PR merges to `dev` (merging to `dev` auto-deploys the dev Space with no approval): on the dev Space set Variables `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_API_URL` (empty), runtime `SUPABASE_URL`, `APP_ENV=production` (else the startup config check never runs), `AI_PROVIDER`, `OPENAI_API_KEY`/`GROQ_API_KEY`, `ALLOWED_ORIGINS`; never set `LOCAL_DEV_BYPASS_AUTH`. Space Variables reach the Docker build as build-args; Secrets do not
-- [ ] Check dev/prod Space visibility: the workflow rsyncs the whole repo (incl. CLAUDE.md, ROADMAP.md, BACKLOG.md, tests) into the Space repo
-- [ ] Push the branch and open a PR to `dev`
-- [ ] Before any `main` deploy: set `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) and Supabase build-args on the Hugging Face Space; `deploy-hf.yml` passes none today
+- [ ] **NEXT:** Refresh repo `ROADMAP.md` / `BACKLOG.md` / `CLAUDE.md` from the Project copies (docs commit), then push the branch and open a PR to `dev`
+- [ ] After merge: check dev Space build logs, login and one consultation on the Space
+- [ ] Re-check whether `npm run dev` works now that `proxy.ts` is gone (B-002)
+- [ ] Before any `main` deploy: fix B-040 (prod Space is public; exclude internal docs/tests/.github from rsync), set prod Space Variables/Secrets the same way (`AI_PROVIDER=openai`, Secret `OPENAI_API_KEY`), add the prod URL to Supabase Redirect URLs
  
 ---
  
@@ -60,7 +66,7 @@ Open:
 - [ ] Decide on client IP in access log (DPDP personal data)
  
 ### 2.5 Infra hardening ⏳
-- [ ] HTTPS/security headers, non-root Docker user, dependency audit (pin PyJWT), secrets manager
+- [ ] HTTPS/security headers, non-root Docker user, dependency audit (pin PyJWT; `npm audit` 2 critical, B-049), secrets manager
  
 ### 2.6 Observability ⏳
 - [ ] Langfuse, then Sentry
